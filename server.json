@@ -10,7 +10,7 @@
   "version": "1.0.0",
   "icons": [
     {
-      "src": "https://raw.githubusercontent.com/phobos-mcp/phobos/main/assets/Phobos%20Logo%20-%20TransparentBG.svg",
+      "src": "https://raw.githubusercontent.com/phobos-mcp/phobos/main/assets/Phobos%20Logo%20-%20WhiteBG.svg",
       "mimeType": "image/svg+xml",
       "sizes": ["any"],
       "theme": "dark"

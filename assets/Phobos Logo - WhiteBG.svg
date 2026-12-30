@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Mask: white areas stay visible, black areas become transparent -->
+    <mask id="po-cutout">
+      <!-- Start with everything visible -->
+      <rect width="512" height="512" fill="#FFFFFF" />
+
+      <!-- Punch out Letter P -->
+      <path d="M 102 68
+               C 150 48, 212 68, 224 122
+               C 236 176, 206 232, 152 246
+               C 138 250, 128 248, 122 242
+               C 130 264, 146 286, 152 312
+               C 162 356, 134 388, 92 384
+               C 52 380, 32 344, 42 296
+               C 52 248, 62 198, 54 148
+               C 48 112, 66 82, 102 68 Z"
+            fill="#000000" />
+      <!-- Keep inner counter of P visible (white) -->
+      <ellipse cx="164" cy="140" rx="22" ry="30" transform="rotate(-12 164 140)" fill="#FFFFFF" />
+
+      <!-- Punch out Letter O -->
+      <path d="M 326 196
+               C 402 188, 456 254, 452 344
+               C 448 434, 392 496, 322 492
+               C 254 488, 222 426, 228 338
+               C 234 252, 266 202, 326 196 Z"
+            fill="#000000" />
+      <!-- Keep inner counter of O visible (white) -->
+      <ellipse cx="348" cy="336" rx="34" ry="58" transform="rotate(-4 348 336)" fill="#FFFFFF" />
+    </mask>
+  </defs>
+
+  <!-- Slightly rounded white square background -->
+  <rect width="512" height="512" rx="104" ry="104" fill="#FFFFFF" />
+
+  <!-- Black rounded octagon with P and O transparently cut out (showing the white background) -->
+  <path d="M 272 28
+           L 396 86
+           Q 424 99 434 128
+           L 474 246
+           Q 484 276 471 304
+           L 418 416
+           Q 405 444 375 454
+           L 246 488
+           Q 216 496 190 479
+           L 92 414
+           Q 66 397 56 368
+           L 30 288
+           Q 21 259 35 232
+           L 94 118
+           Q 108 91 136 78
+           L 240 31
+           Q 256 24 272 28 Z"
+        fill="#000000"
+        mask="url(#po-cutout)" />
+</svg>
