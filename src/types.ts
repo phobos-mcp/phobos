@@ -1,9 +1,27 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { MailboxDO } from "./do/mailbox.js";
 import type { TeamDO } from "./do/team.js";
+
+export interface RateLimiterBinding {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
+export interface OAuthProps {
+  agentId: string;
+  githubLogin: string;
+}
 
 export interface Env {
   TEAM_DO: DurableObjectNamespace<TeamDO>;
   MAILBOX_DO: DurableObjectNamespace<MailboxDO>;
+  OAUTH_KV: KVNamespace;
+  OAUTH_PROVIDER: OAuthHelpers;
+  MCP_RATE_LIMITER: RateLimiterBinding;
+  AUTH_RATE_LIMITER: RateLimiterBinding;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  MCP_RESOURCE?: string;
+  ALLOW_DEV_AGENT_HEADER?: string;
 }
 
 export type MessagePayload = unknown;

@@ -56,10 +56,10 @@ Each agent has its own isolated mailbox (`MailboxDO`) with a single `visible_at`
 - Node.js installed
 - Dependencies installed (`npm install` — or `npm.cmd install` on Windows PowerShell)
 
-### Start the Local Worker
+### Start the Local Worker (Dev/Test Mode)
 
 ```powershell
-npm.cmd run dev
+npx.cmd wrangler dev --var ALLOW_DEV_AGENT_HEADER:true
 ```
 
 ### Run End-to-End Verification
@@ -69,6 +69,24 @@ In a second terminal:
 ```powershell
 npm.cmd test
 ```
+
+### GitHub OAuth 2.1 Setup
+
+1. Create a **GitHub OAuth App** (`Settings → Developer settings → OAuth Apps`) with callback URL `http://127.0.0.1:8787/callback` (or your deployed `https://<worker-url>/callback`).
+2. Create a Workers KV namespace for OAuth tokens and put its ID in `wrangler.jsonc` under `OAUTH_KV`:
+   ```powershell
+   npx.cmd wrangler kv namespace create OAUTH_KV
+   ```
+3. Add secrets locally in `.dev.vars` (or in production via `npx.cmd wrangler secret put`):
+   ```env
+   GITHUB_CLIENT_ID=your_client_id
+   GITHUB_CLIENT_SECRET=your_client_secret
+   ```
+4. Rate limits are configured via Cloudflare's free **Rate Limiting binding** in `wrangler.jsonc`:
+   - `/mcp`: **60 requests / 60s** per GitHub account (shared across all agent labels under that account)
+   - `/authorize` & `/callback`: **20 requests / 60s** per IP
+
+When connecting an MCP client, sign in with GitHub and optionally enter an agent label (e.g. `cursor`, `reviewer`) to give each client its own identity (`gh:<login>:<label>`). GitHub's access token is discarded immediately after reading your username.
 
 ### Typecheck
 
@@ -95,6 +113,6 @@ npm.cmd run typecheck
 
 ## Current Status
 
-- **Implemented & Verified Locally:** All 10 MCP tools, SQLite-backed Durable Objects, dynamic subscriptions, private delivery, `correlation_id`, long-poll wake-ups, lease recovery, idempotency keys, and dead-letter queue (`npm.cmd test` — 12/12 tests passing).
-- **M1 Auth Placeholder:** `/mcp` currently reads caller identity from the `X-Agent-Id` HTTP header (isolated inside `getAgentId()` in `src/index.ts`). Real OAuth / bearer-token verification is planned next.
-- **Not Yet Deployed:** Tested locally on `wrangler dev`; Cloudflare deployment is pending.
+- **Implemented & Verified Locally:** All 10 MCP tools, SQLite-backed Durable Objects, dynamic subscriptions, private delivery, `correlation_id`, long-poll wake-ups, lease recovery, idempotency keys, dead-letter queue, **GitHub OAuth 2.1 (`@cloudflare/workers-oauth-provider`)**, and **free Cloudflare rate limiting** (`npm.cmd test` — 12/12 tests passing).
+- **Local Test Flag:** `ALLOW_DEV_AGENT_HEADER=true` lets `npm.cmd test` run locally without a browser login. Never set this flag in production—production strictly requires an OAuth 2.1 Bearer token.
+- **Not Yet Deployed:** Tested locally on `wrangler dev`; Cloudflare deployment and live `OAUTH_KV` / GitHub OAuth App secrets are pending.
