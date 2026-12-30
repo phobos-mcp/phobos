@@ -164,6 +164,83 @@ async function run() {
   assert.ok(emptyElapsed >= 1800, `Expected ~2s wait, got ${emptyElapsed}ms`);
   console.log(`   Empty poll returned cleanly in ${emptyElapsed}ms!`);
 
+  console.log("10. Testing idempotency_key deduplication on publish...");
+  const idem1 = await callTool("agent-a", "publish", {
+    team_id: teamId,
+    event_type: "pr_opened",
+    payload: { pr: 99 },
+    idempotency_key: "idem-pr-99",
+  });
+  assert.equal(idem1.data.duplicate, false);
+  const idem2 = await callTool("agent-a", "publish", {
+    team_id: teamId,
+    event_type: "pr_opened",
+    payload: { pr: 99 },
+    idempotency_key: "idem-pr-99",
+  });
+  assert.equal(idem2.data.duplicate, true);
+  assert.equal(idem2.data.message_id, idem1.data.message_id);
+
+  const bIdemPull = await callTool("agent-b", "pull", { team_id: teamId, wait_seconds: 0 });
+  assert.equal(bIdemPull.data.messages.length, 1);
+  assert.equal(bIdemPull.data.messages[0].id, idem1.data.message_id);
+  await callTool("agent-b", "ack", {
+    team_id: teamId,
+    message_ids: [idem1.data.message_id],
+  });
+
+  console.log("11. Testing max-retry cap and dead-letter queue (DLQ)...");
+  const poison = await callTool("agent-a", "publish", {
+    team_id: teamId,
+    event_type: "poison_pill",
+    payload: { bad: true },
+    to: ["agent-c"],
+  });
+  // Ack the earlier private message from check #8 so agent-c only has the poison pill
+  await callTool("agent-c", "ack", {
+    team_id: teamId,
+    message_ids: [cPull.data.messages[0].id],
+  });
+
+  // Attempt 1 (without acking)
+  const p1 = await callTool("agent-c", "pull", {
+    team_id: teamId,
+    lease_seconds: 1,
+    max_attempts: 2,
+    wait_seconds: 0,
+  });
+  assert.equal(p1.data.messages.length, 1);
+  assert.equal(p1.data.messages[0].attempts, 1);
+
+  await new Promise((r) => setTimeout(r, 1200));
+
+  // Attempt 2 (without acking)
+  const p2 = await callTool("agent-c", "pull", {
+    team_id: teamId,
+    lease_seconds: 1,
+    max_attempts: 2,
+    wait_seconds: 0,
+  });
+  assert.equal(p2.data.messages.length, 1);
+  assert.equal(p2.data.messages[0].attempts, 2);
+
+  await new Promise((r) => setTimeout(r, 1200));
+
+  // Next pull moves the exhausted message to dead_letters and returns []
+  const p3 = await callTool("agent-c", "pull", {
+    team_id: teamId,
+    lease_seconds: 1,
+    max_attempts: 2,
+    wait_seconds: 0,
+  });
+  assert.equal(p3.data.messages.length, 0);
+
+  const dlq = await callTool("agent-c", "list_dead_letters", { team_id: teamId });
+  assert.equal(dlq.data.dead_letters.length, 1);
+  assert.equal(dlq.data.dead_letters[0].id, poison.data.message_id);
+  assert.equal(dlq.data.dead_letters[0].attempts, 2);
+  assert.ok(dlq.data.dead_letters[0].dead_lettered_at);
+
   console.log("\nALL E2E CHECKS PASSED.");
 }
 
