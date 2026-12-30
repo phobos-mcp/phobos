@@ -163,13 +163,15 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
       payload: z.unknown().describe("Any free-form JSON value (object, string, array, etc.)"),
       to: z.array(z.string().min(1)).optional().describe("Optional recipient agent IDs for private delivery"),
       correlation_id: z.string().min(1).optional().describe("Optional message ID or thread tag (e.g. for replies)"),
+      idempotency_key: z.string().min(1).max(200).optional().describe("Optional caller-generated key to deduplicate retried publish calls"),
     },
-    async ({ team_id, event_type, payload, to, correlation_id }) => {
+    async ({ team_id, event_type, payload, to, correlation_id, idempotency_key }) => {
       try {
         const team = getTeamStub(env, team_id);
         const result = await team.publish(agentId, event_type, payload, {
           to,
           correlationId: correlation_id,
+          idempotencyKey: idempotency_key,
         });
         return ok(result);
       } catch (err) {
@@ -185,11 +187,18 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
       team_id: z.string().min(1),
       limit: z.number().int().min(1).max(50).optional().describe("Max messages to return (default 10)"),
       wait_seconds: z.number().min(0).max(30).optional().describe("Long-poll wait time in seconds (default 0)"),
+      lease_seconds: z.number().int().min(1).max(300).optional().describe("Visibility timeout in seconds before un-acked messages reappear (default 30)"),
+      max_attempts: z.number().int().min(1).max(50).optional().describe("Max delivery attempts before moving an un-acked message to dead_letters (default 5)"),
     },
-    async ({ team_id, limit, wait_seconds }) => {
+    async ({ team_id, limit, wait_seconds, lease_seconds, max_attempts }) => {
       try {
         const mailbox = getMailboxStub(env, team_id, agentId);
-        const messages = await mailbox.pull(limit ?? 10, wait_seconds ?? 0);
+        const messages = await mailbox.pull(
+          limit ?? 10,
+          wait_seconds ?? 0,
+          lease_seconds ?? 30,
+          max_attempts ?? 5,
+        );
         return ok({ team_id, messages });
       } catch (err) {
         return fail(err);
@@ -209,6 +218,24 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         const mailbox = getMailboxStub(env, team_id, agentId);
         const result = await mailbox.ack(message_ids);
         return ok(result);
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_dead_letters",
+    "Inspect messages in your mailbox that exceeded max retry attempts and were moved to the dead-letter queue.",
+    {
+      team_id: z.string().min(1),
+      limit: z.number().int().min(1).max(100).optional().describe("Max dead-letter entries to return (default 50)"),
+    },
+    async ({ team_id, limit }) => {
+      try {
+        const mailbox = getMailboxStub(env, team_id, agentId);
+        const deadLetters = await mailbox.listDeadLetters(limit ?? 50);
+        return ok({ team_id, dead_letters: deadLetters });
       } catch (err) {
         return fail(err);
       }

@@ -1,5 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
-import type { AckResult, Env, Message, PulledMessage } from "../types.js";
+import type {
+  AckResult,
+  DeadLetterMessage,
+  Env,
+  Message,
+  PulledMessage,
+} from "../types.js";
 
 interface MessageRow {
   [key: string]: SqlStorageValue;
@@ -14,13 +20,29 @@ interface MessageRow {
   attempts: number;
 }
 
+interface DeadLetterRow {
+  [key: string]: SqlStorageValue;
+  id: string;
+  team_id: string;
+  source_agent: string;
+  event_type: string;
+  payload_json: string;
+  correlation_id: string | null;
+  created_at: string;
+  dead_lettered_at: string;
+  attempts: number;
+}
+
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 50;
 const DEFAULT_WAIT_SECONDS = 0;
 const MAX_WAIT_SECONDS = 30;
 const DEFAULT_LEASE_SECONDS = 30;
-const MIN_LEASE_SECONDS = 5;
+const MIN_LEASE_SECONDS = 1;
 const MAX_LEASE_SECONDS = 300;
+const DEFAULT_MAX_ATTEMPTS = 5;
+const MIN_MAX_ATTEMPTS = 1;
+const MAX_MAX_ATTEMPTS = 50;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -42,6 +64,26 @@ function rowToPulledMessage(row: MessageRow): PulledMessage {
     correlation_id: row.correlation_id,
     created_at: row.created_at,
     visible_at: row.visible_at,
+    attempts: row.attempts,
+  };
+}
+
+function rowToDeadLetter(row: DeadLetterRow): DeadLetterMessage {
+  let payload: unknown = null;
+  try {
+    payload = JSON.parse(row.payload_json);
+  } catch {
+    payload = row.payload_json;
+  }
+  return {
+    id: row.id,
+    team_id: row.team_id,
+    source_agent: row.source_agent,
+    event_type: row.event_type,
+    payload,
+    correlation_id: row.correlation_id,
+    created_at: row.created_at,
+    dead_lettered_at: row.dead_lettered_at,
     attempts: row.attempts,
   };
 }
@@ -76,6 +118,19 @@ export class MailboxDO extends DurableObject<Env> {
         );
         CREATE INDEX IF NOT EXISTS idx_messages_visible
           ON messages (visible_at, created_at);
+        CREATE TABLE IF NOT EXISTS dead_letters (
+          id TEXT PRIMARY KEY,
+          team_id TEXT NOT NULL,
+          source_agent TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          correlation_id TEXT,
+          created_at TEXT NOT NULL,
+          dead_lettered_at TEXT NOT NULL,
+          attempts INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_dead_letters_time
+          ON dead_letters (dead_lettered_at DESC);
       `);
     });
   }
@@ -106,6 +161,8 @@ export class MailboxDO extends DurableObject<Env> {
 
   /**
    * Pulls up to `limit` available messages, hiding them for `leaseSeconds`.
+   * Any expired messages that have already reached `maxAttempts` are moved to
+   * `dead_letters` before selecting available rows.
    * If none are available and `waitSeconds > 0`, blocks until either a new message
    * arrives (instant wake-up) or the timeout elapses.
    */
@@ -113,19 +170,42 @@ export class MailboxDO extends DurableObject<Env> {
     limit: number = DEFAULT_LIMIT,
     waitSeconds: number = DEFAULT_WAIT_SECONDS,
     leaseSeconds: number = DEFAULT_LEASE_SECONDS,
+    maxAttempts: number = DEFAULT_MAX_ATTEMPTS,
   ): Promise<PulledMessage[]> {
     const safeLimit = clamp(Math.floor(limit), 1, MAX_LIMIT);
     const safeWaitMs = clamp(waitSeconds, 0, MAX_WAIT_SECONDS) * 1000;
     const safeLeaseMs =
       clamp(leaseSeconds, MIN_LEASE_SECONDS, MAX_LEASE_SECONDS) * 1000;
+    const safeMaxAttempts = clamp(
+      Math.floor(maxAttempts),
+      MIN_MAX_ATTEMPTS,
+      MAX_MAX_ATTEMPTS,
+    );
 
-    const immediate = this.claimAvailable(safeLimit, safeLeaseMs);
+    const immediate = this.claimAvailable(safeLimit, safeLeaseMs, safeMaxAttempts);
     if (immediate.length > 0 || safeWaitMs <= 0) {
       return immediate;
     }
 
     await this.waitForMessage(safeWaitMs);
-    return this.claimAvailable(safeLimit, safeLeaseMs);
+    return this.claimAvailable(safeLimit, safeLeaseMs, safeMaxAttempts);
+  }
+
+  /**
+   * Lists dead-lettered messages for this agent's mailbox, newest first.
+   */
+  async listDeadLetters(limit: number = 50): Promise<DeadLetterMessage[]> {
+    const safeLimit = clamp(Math.floor(limit), 1, 100);
+    return this.sql
+      .exec<DeadLetterRow>(
+        `SELECT id, team_id, source_agent, event_type, payload_json, correlation_id, created_at, dead_lettered_at, attempts
+         FROM dead_letters
+         ORDER BY dead_lettered_at DESC, id ASC
+         LIMIT ?;`,
+        safeLimit,
+      )
+      .toArray()
+      .map(rowToDeadLetter);
   }
 
   /**
@@ -144,8 +224,47 @@ export class MailboxDO extends DurableObject<Env> {
     return { acked };
   }
 
-  private claimAvailable(limit: number, leaseMs: number): PulledMessage[] {
+  private moveExhaustedToDeadLetters(now: number, maxAttempts: number): void {
+    const exhausted = this.sql
+      .exec<MessageRow>(
+        `SELECT id, team_id, source_agent, event_type, payload_json, correlation_id, created_at, visible_at, attempts
+         FROM messages
+         WHERE visible_at <= ? AND attempts >= ?;`,
+        now,
+        maxAttempts,
+      )
+      .toArray();
+
+    if (exhausted.length === 0) return;
+
+    const deadLetteredAt = new Date(now).toISOString();
+    for (const row of exhausted) {
+      this.sql.exec(
+        `INSERT OR REPLACE INTO dead_letters
+          (id, team_id, source_agent, event_type, payload_json, correlation_id, created_at, dead_lettered_at, attempts)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        row.id,
+        row.team_id,
+        row.source_agent,
+        row.event_type,
+        row.payload_json,
+        row.correlation_id,
+        row.created_at,
+        deadLetteredAt,
+        row.attempts,
+      );
+      this.sql.exec(`DELETE FROM messages WHERE id = ?;`, row.id);
+    }
+  }
+
+  private claimAvailable(
+    limit: number,
+    leaseMs: number,
+    maxAttempts: number,
+  ): PulledMessage[] {
     const now = Date.now();
+    this.moveExhaustedToDeadLetters(now, maxAttempts);
+
     const nextVisibleAt = now + leaseMs;
 
     const rows = this.sql
