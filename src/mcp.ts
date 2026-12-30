@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { logEvent } from "./log.js";
 import { createJoinToken, generateTeamId, parseJoinToken } from "./token.js";
 import { mailboxName, type Env } from "./types.js";
 
@@ -9,8 +10,9 @@ function ok(data: unknown) {
   };
 }
 
-function fail(err: unknown) {
+function fail(tool: string, agentId: string, err: unknown) {
   const message = err instanceof Error ? err.message : String(err);
+  logEvent("tool_error", { tool, agent_id: agentId, error: message });
   return {
     isError: true,
     content: [{ type: "text" as const, text: message }],
@@ -47,9 +49,10 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         const { token, secretHash } = await createJoinToken(teamId);
         const team = getTeamStub(env, teamId);
         await team.init(teamId, agentId, secretHash, name, events, description);
+        logEvent("team_created", { team_id: teamId, agent_id: agentId });
         return ok({ team_id: teamId, token });
       } catch (err) {
-        return fail(err);
+        return fail("create_team", agentId, err);
       }
     },
   );
@@ -70,9 +73,10 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         }
         const team = getTeamStub(env, parsed.teamId);
         const result = await team.join(agentId, parsed.secret, events, description);
+        logEvent("team_joined", { team_id: result.team_id, agent_id: agentId });
         return ok(result);
       } catch (err) {
-        return fail(err);
+        return fail("join_team", agentId, err);
       }
     },
   );
@@ -91,7 +95,7 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         const updated = await team.registerEvents(agentId, events, replace ?? false);
         return ok({ team_id, agent_id: agentId, events: updated });
       } catch (err) {
-        return fail(err);
+        return fail("register_events", agentId, err);
       }
     },
   );
@@ -108,7 +112,7 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         const agents = await team.listAgents();
         return ok({ team_id, agents });
       } catch (err) {
-        return fail(err);
+        return fail("list_agents", agentId, err);
       }
     },
   );
@@ -126,7 +130,7 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         const eventsByAgent = await team.listEvents(agents);
         return ok({ team_id, events_by_agent: eventsByAgent });
       } catch (err) {
-        return fail(err);
+        return fail("list_events", agentId, err);
       }
     },
   );
@@ -145,7 +149,7 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         const subscriptions = await team.subscribe(agentId, source_agent, event_types);
         return ok({ subscribed: subscriptions });
       } catch (err) {
-        return fail(err);
+        return fail("subscribe", agentId, err);
       }
     },
   );
@@ -169,9 +173,17 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
           correlationId: correlation_id,
           idempotencyKey: idempotency_key,
         });
+        logEvent("publish", {
+          team_id,
+          agent_id: agentId,
+          event_type,
+          delivered_to: result.delivered_to,
+          private: Boolean(to && to.length > 0),
+          duplicate: Boolean(result.duplicate),
+        });
         return ok(result);
       } catch (err) {
-        return fail(err);
+        return fail("publish", agentId, err);
       }
     },
   );
@@ -197,7 +209,7 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         );
         return ok({ team_id, messages });
       } catch (err) {
-        return fail(err);
+        return fail("pull", agentId, err);
       }
     },
   );
@@ -215,7 +227,7 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         const result = await mailbox.ack(message_ids);
         return ok(result);
       } catch (err) {
-        return fail(err);
+        return fail("ack", agentId, err);
       }
     },
   );
@@ -233,7 +245,7 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
         const deadLetters = await mailbox.listDeadLetters(limit ?? 50);
         return ok({ team_id, dead_letters: deadLetters });
       } catch (err) {
-        return fail(err);
+        return fail("list_dead_letters", agentId, err);
       }
     },
   );

@@ -1,6 +1,7 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { authHandler } from "./auth.js";
+import { logEvent } from "./log.js";
 import { createPhobosMcpServer } from "./mcp.js";
 import type { Env, OAuthProps } from "./types.js";
 
@@ -15,6 +16,7 @@ async function serveMcp(
 ): Promise<Response> {
   const { success } = await env.MCP_RATE_LIMITER.limit({ key: rateLimitKey });
   if (!success) {
+    logEvent("mcp_rate_limited", { key: rateLimitKey, agent_id: agentId });
     return Response.json({ error: "Rate limit exceeded" }, { status: 429 });
   }
 
@@ -36,6 +38,7 @@ const mcpApiHandler = {
   ): Promise<Response> {
     const props = ctx.props as Partial<OAuthProps> | undefined;
     if (!props?.agentId || !props?.githubLogin) {
+      logEvent("mcp_unauthorized", { reason: "missing_oauth_props" });
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
     return serveMcp(request, env, props.agentId, props.githubLogin);

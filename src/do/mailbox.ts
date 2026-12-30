@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { logEvent } from "../log.js";
 import type {
   AckResult,
   DeadLetterMessage,
@@ -232,6 +233,11 @@ export class MailboxDO extends DurableObject<Env> {
       );
       this.sql.exec(`DELETE FROM messages WHERE id = ?;`, row.id);
     }
+
+    logEvent("dlq_moved", {
+      team_id: exhausted[0]?.team_id,
+      count: exhausted.length,
+    });
   }
 
   private claimAvailable(

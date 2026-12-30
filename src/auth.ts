@@ -1,4 +1,5 @@
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
+import { logEvent } from "./log.js";
 import type { Env, OAuthProps } from "./types.js";
 
 const STATE_PREFIX = "oauth_state:";
@@ -73,6 +74,8 @@ async function checkAuthRateLimit(request: Request, env: Env): Promise<Response 
     key: getClientIp(request),
   });
   if (!success) {
+    const url = new URL(request.url);
+    logEvent("auth_rate_limited", { route: url.pathname, status: 429 });
     return Response.json({ error: "Rate limit exceeded" }, { status: 429 });
   }
   return null;
@@ -219,6 +222,12 @@ async function handleCallback(request: Request, env: Env): Promise<Response> {
     metadata: { label: stored.agentLabel, github_login: githubLogin },
     scope: stored.authRequest.scope,
     props,
+  });
+
+  logEvent("oauth_login", {
+    github_login: githubLogin,
+    agent_id: agentId,
+    label: stored.agentLabel,
   });
 
   return Response.redirect(redirectTo, 302);
