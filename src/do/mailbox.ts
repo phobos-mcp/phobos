@@ -3,6 +3,7 @@ import { logEvent } from "../log.js";
 import type {
   AckResult,
   DeadLetterMessage,
+  DeliveryMode,
   Env,
   Message,
   PulledMessage,
@@ -15,6 +16,7 @@ interface MessageRow {
   source_agent: string;
   event_type: string;
   payload_json: string;
+  delivery: string;
   correlation_id: string | null;
   created_at: string;
   visible_at: number;
@@ -28,6 +30,7 @@ interface DeadLetterRow {
   source_agent: string;
   event_type: string;
   payload_json: string;
+  delivery: string;
   correlation_id: string | null;
   created_at: string;
   dead_lettered_at: string;
@@ -49,6 +52,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+function toDeliveryMode(value: string): DeliveryMode {
+  return value === "private" ? "private" : "broadcast";
+}
+
 function rowToPulledMessage(row: MessageRow): PulledMessage {
   let payload: unknown = null;
   try {
@@ -62,6 +69,7 @@ function rowToPulledMessage(row: MessageRow): PulledMessage {
     source_agent: row.source_agent,
     event_type: row.event_type,
     payload,
+    delivery: toDeliveryMode(row.delivery),
     correlation_id: row.correlation_id,
     created_at: row.created_at,
     visible_at: row.visible_at,
@@ -82,6 +90,7 @@ function rowToDeadLetter(row: DeadLetterRow): DeadLetterMessage {
     source_agent: row.source_agent,
     event_type: row.event_type,
     payload,
+    delivery: toDeliveryMode(row.delivery),
     correlation_id: row.correlation_id,
     created_at: row.created_at,
     dead_lettered_at: row.dead_lettered_at,
@@ -105,6 +114,7 @@ export class MailboxDO extends DurableObject<Env> {
           source_agent TEXT NOT NULL,
           event_type TEXT NOT NULL,
           payload_json TEXT NOT NULL,
+          delivery TEXT NOT NULL DEFAULT 'broadcast',
           correlation_id TEXT,
           created_at TEXT NOT NULL,
           visible_at INTEGER NOT NULL,
@@ -118,6 +128,7 @@ export class MailboxDO extends DurableObject<Env> {
           source_agent TEXT NOT NULL,
           event_type TEXT NOT NULL,
           payload_json TEXT NOT NULL,
+          delivery TEXT NOT NULL DEFAULT 'broadcast',
           correlation_id TEXT,
           created_at TEXT NOT NULL,
           dead_lettered_at TEXT NOT NULL,
@@ -126,6 +137,16 @@ export class MailboxDO extends DurableObject<Env> {
         CREATE INDEX IF NOT EXISTS idx_dead_letters_time
           ON dead_letters (dead_lettered_at DESC);
       `);
+      try {
+        this.sql.exec(
+          `ALTER TABLE messages ADD COLUMN delivery TEXT NOT NULL DEFAULT 'broadcast';`,
+        );
+      } catch {}
+      try {
+        this.sql.exec(
+          `ALTER TABLE dead_letters ADD COLUMN delivery TEXT NOT NULL DEFAULT 'broadcast';`,
+        );
+      } catch {}
     });
   }
 
@@ -135,13 +156,14 @@ export class MailboxDO extends DurableObject<Env> {
 
     this.sql.exec(
       `INSERT OR IGNORE INTO messages
-        (id, team_id, source_agent, event_type, payload_json, correlation_id, created_at, visible_at, attempts)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0);`,
+        (id, team_id, source_agent, event_type, payload_json, delivery, correlation_id, created_at, visible_at, attempts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0);`,
       message.id,
       message.team_id,
       message.source_agent,
       message.event_type,
       payloadJson,
+      message.delivery,
       message.correlation_id,
       message.created_at,
       now,
@@ -179,7 +201,7 @@ export class MailboxDO extends DurableObject<Env> {
     const safeLimit = clamp(Math.floor(limit), 1, 100);
     return this.sql
       .exec<DeadLetterRow>(
-        `SELECT id, team_id, source_agent, event_type, payload_json, correlation_id, created_at, dead_lettered_at, attempts
+        `SELECT id, team_id, source_agent, event_type, payload_json, delivery, correlation_id, created_at, dead_lettered_at, attempts
          FROM dead_letters
          ORDER BY dead_lettered_at DESC, id ASC
          LIMIT ?;`,
@@ -205,7 +227,7 @@ export class MailboxDO extends DurableObject<Env> {
   private moveExhaustedToDeadLetters(now: number, maxAttempts: number): void {
     const exhausted = this.sql
       .exec<MessageRow>(
-        `SELECT id, team_id, source_agent, event_type, payload_json, correlation_id, created_at, visible_at, attempts
+        `SELECT id, team_id, source_agent, event_type, payload_json, delivery, correlation_id, created_at, visible_at, attempts
          FROM messages
          WHERE visible_at <= ? AND attempts >= ?;`,
         now,
@@ -219,13 +241,14 @@ export class MailboxDO extends DurableObject<Env> {
     for (const row of exhausted) {
       this.sql.exec(
         `INSERT OR REPLACE INTO dead_letters
-          (id, team_id, source_agent, event_type, payload_json, correlation_id, created_at, dead_lettered_at, attempts)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          (id, team_id, source_agent, event_type, payload_json, delivery, correlation_id, created_at, dead_lettered_at, attempts)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         row.id,
         row.team_id,
         row.source_agent,
         row.event_type,
         row.payload_json,
+        row.delivery,
         row.correlation_id,
         row.created_at,
         deadLetteredAt,
@@ -252,7 +275,7 @@ export class MailboxDO extends DurableObject<Env> {
 
     const rows = this.sql
       .exec<MessageRow>(
-        `SELECT id, team_id, source_agent, event_type, payload_json, correlation_id, created_at, visible_at, attempts
+        `SELECT id, team_id, source_agent, event_type, payload_json, delivery, correlation_id, created_at, visible_at, attempts
          FROM messages
          WHERE visible_at <= ?
          ORDER BY created_at ASC, id ASC

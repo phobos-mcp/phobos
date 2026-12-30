@@ -26,12 +26,15 @@ export interface Env {
 
 export type MessagePayload = unknown;
 
+export type DeliveryMode = "private" | "broadcast";
+
 export interface Message {
   id: string;
   team_id: string;
   source_agent: string;
   event_type: string;
   payload: MessagePayload;
+  delivery: DeliveryMode;
   correlation_id: string | null;
   to: string[] | null;
   created_at: string;
@@ -43,6 +46,7 @@ export interface PulledMessage {
   source_agent: string;
   event_type: string;
   payload: MessagePayload;
+  delivery: DeliveryMode;
   correlation_id: string | null;
   created_at: string;
   visible_at: number;
@@ -87,6 +91,7 @@ export interface DeadLetterMessage {
   source_agent: string;
   event_type: string;
   payload: MessagePayload;
+  delivery: DeliveryMode;
   correlation_id: string | null;
   created_at: string;
   dead_lettered_at: string;

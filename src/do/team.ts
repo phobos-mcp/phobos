@@ -477,6 +477,7 @@ export class TeamDO extends DurableObject<Env> {
       source_agent: sourceAgent,
       event_type: cleanEvent,
       payload: payload ?? null,
+      delivery: isPrivate ? "private" : "broadcast",
       correlation_id: opts?.correlationId?.trim() || null,
       to: isPrivate ? recipients : null,
       created_at: new Date().toISOString(),

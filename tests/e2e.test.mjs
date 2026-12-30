@@ -94,6 +94,7 @@ test("4. mutual subscriptions, broadcast excludes sender, and correlation_id rep
   const bPull = await b.pull(teamId, { wait_seconds: 0 });
   assert.equal(bPull.messages.length, 1);
   const original = bPull.messages[0];
+  assert.equal(original.delivery, "broadcast");
   await b.ack(teamId, [original.id]);
 
   await b.publish(
@@ -105,6 +106,7 @@ test("4. mutual subscriptions, broadcast excludes sender, and correlation_id rep
 
   const aPull = await a.pull(teamId, { wait_seconds: 0 });
   assert.equal(aPull.messages.length, 1);
+  assert.equal(aPull.messages[0].delivery, "broadcast");
   assert.equal(aPull.messages[0].correlation_id, original.id);
   assert.deepEqual(aPull.messages[0].payload, { status: "done" });
   await a.ack(teamId, [aPull.messages[0].id]);
@@ -152,6 +154,8 @@ test("6. private delivery (to) bypasses subscriptions and excludes others", asyn
 
   const cPull = await c.pull(teamId, { wait_seconds: 0 });
   assert.equal(cPull.messages.length, 1);
+  assert.equal(cPull.messages[0].delivery, "private");
+  assert.equal("to" in cPull.messages[0], false);
   assert.deepEqual(cPull.messages[0].payload, { secret: "for C only" });
 });
 
@@ -335,6 +339,7 @@ test("12. lease expiry & max-retry cap moves poison pill to dead_letters", async
   const dlq = await b.listDeadLetters(teamId);
   assert.equal(dlq.dead_letters.length, 1);
   assert.equal(dlq.dead_letters[0].id, poison.message_id);
+  assert.equal(dlq.dead_letters[0].delivery, "private");
   assert.equal(dlq.dead_letters[0].attempts, 2);
   assert.ok(dlq.dead_letters[0].dead_lettered_at);
 });
