@@ -155,6 +155,74 @@ export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
   );
 
   server.tool(
+    "unsubscribe",
+    "Unsubscribe from specific event(s) from an agent, or omit `event_types` to remove all subscriptions to that agent. Idempotent.",
+    {
+      team_id: z.string().min(1),
+      source_agent: z.string().min(1),
+      event_types: z.array(z.string().min(1)).optional().describe("Specific events, or omit / pass ['*'] to remove all subscriptions to source_agent"),
+    },
+    async ({ team_id, source_agent, event_types }) => {
+      try {
+        const team = getTeamStub(env, team_id);
+        const result = await team.unsubscribe(agentId, source_agent, event_types);
+        logEvent("unsubscribed", {
+          team_id,
+          agent_id: agentId,
+          removed: result.removed,
+        });
+        return ok(result);
+      } catch (err) {
+        return fail("unsubscribe", agentId, err);
+      }
+    },
+  );
+
+  server.tool(
+    "list_subscribers",
+    "List subscribers currently listening to your own event(s). Scoped strictly to your own events.",
+    {
+      team_id: z.string().min(1),
+      event_type: z.string().min(1).optional().describe("Optional specific event you own"),
+    },
+    async ({ team_id, event_type }) => {
+      try {
+        const team = getTeamStub(env, team_id);
+        const result = await team.listSubscribers(agentId, event_type);
+        return ok({ team_id, ...result });
+      } catch (err) {
+        return fail("list_subscribers", agentId, err);
+      }
+    },
+  );
+
+  server.tool(
+    "close_event",
+    "Remove one of your own declared events and clean up exact subscriptions to it. Wildcard subscriptions remain intact. Idempotent.",
+    {
+      team_id: z.string().min(1),
+      event_type: z.string().min(1),
+    },
+    async ({ team_id, event_type }) => {
+      try {
+        const team = getTeamStub(env, team_id);
+        const result = await team.closeEvent(agentId, event_type);
+        if (result.closed) {
+          logEvent("event_closed", {
+            team_id,
+            agent_id: agentId,
+            event_type: result.event_type,
+            removed_subscriptions: result.removed_subscriptions,
+          });
+        }
+        return ok(result);
+      } catch (err) {
+        return fail("close_event", agentId, err);
+      }
+    },
+  );
+
+  server.tool(
     "publish",
     "Publish a free-form message to subscribers of an event, or privately to specific agent IDs via `to`.",
     {

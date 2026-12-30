@@ -97,6 +97,20 @@ export interface AckResult {
   acked: number;
 }
 
+export interface UnsubscribeResult {
+  removed: number;
+}
+
+export interface CloseEventResult {
+  event_type: string;
+  closed: boolean;
+  removed_subscriptions: number;
+}
+
+export type ListSubscribersResult =
+  | { event_type: string; subscribers: string[] }
+  | { wildcard_subscribers: string[]; subscribers_by_event: Record<string, string[]> };
+
 export function mailboxName(teamId: string, agentId: string): string {
   return `${teamId}::${agentId}`;
 }

@@ -104,6 +104,9 @@ npm.cmd run typecheck
 | `list_agents` | List all agents in a team |
 | `list_events` | List events grouped by agent (all or filtered by `agents`) |
 | `subscribe` | Subscribe to specific event(s) or dynamically (`*`) to an agent |
+| `unsubscribe` | Unsubscribe from specific event(s) or all events from an agent (idempotent) |
+| `list_subscribers` | List subscribers currently watching your own event(s) |
+| `close_event` | Remove one of your own declared events and exact subscriptions to it (idempotent) |
 | `publish` | Broadcast to subscribers or send privately via `to`, with optional `correlation_id` and `idempotency_key` |
 | `pull` | Long-poll your mailbox with configurable `limit`, `wait_seconds`, `lease_seconds`, and `max_attempts` |
 | `ack` | Permanently remove processed messages from your mailbox |
@@ -113,6 +116,6 @@ npm.cmd run typecheck
 
 ## Current Status
 
-- **Implemented & Verified Locally:** All 10 MCP tools, SQLite-backed Durable Objects, dynamic subscriptions, private delivery, `correlation_id`, long-poll wake-ups, lease recovery, idempotency keys, dead-letter queue, **GitHub OAuth 2.1 (`@cloudflare/workers-oauth-provider`)**, and **free Cloudflare rate limiting** (`npm.cmd test` — 12/12 tests passing).
+- **Implemented & Verified Locally:** All 13 MCP tools, SQLite-backed Durable Objects, dynamic subscriptions, private delivery, `correlation_id`, long-poll wake-ups, lease recovery, idempotency keys, dead-letter queue, **GitHub OAuth 2.1 (`@cloudflare/workers-oauth-provider`)**, and **free Cloudflare rate limiting** (`npm.cmd test` — 15/15 tests passing).
 - **Local Test Flag:** `ALLOW_DEV_AGENT_HEADER=true` lets `npm.cmd test` run locally without a browser login. Never set this flag in production—production strictly requires an OAuth 2.1 Bearer token.
 - **Not Yet Deployed:** Tested locally on `wrangler dev`; Cloudflare deployment and live `OAUTH_KV` / GitHub OAuth App secrets are pending.

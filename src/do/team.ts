@@ -3,13 +3,16 @@ import { verifySecret } from "../token.js";
 import {
   mailboxName,
   type AgentInfo,
+  type CloseEventResult,
   type Env,
   type EventsByAgent,
   type JoinTeamResult,
+  type ListSubscribersResult,
   type Message,
   type MessagePayload,
   type PublishResult,
   type Subscription,
+  type UnsubscribeResult,
 } from "../types.js";
 
 const WILDCARD_EVENT = "*";
@@ -261,6 +264,143 @@ export class TeamDO extends DurableObject<Env> {
     }
 
     return saved;
+  }
+
+  async unsubscribe(
+    subscriberAgent: string,
+    sourceAgent: string,
+    eventTypes?: string[],
+  ): Promise<UnsubscribeResult> {
+    this.assertMember(subscriberAgent);
+
+    const removeAll =
+      !eventTypes || eventTypes.length === 0 || eventTypes.includes(WILDCARD_EVENT);
+
+    if (removeAll) {
+      const cursor = this.sql.exec(
+        `DELETE FROM subscriptions WHERE subscriber_agent = ? AND source_agent = ?;`,
+        subscriberAgent,
+        sourceAgent,
+      );
+      return { removed: cursor.rowsWritten };
+    }
+
+    const targets = [...new Set(eventTypes.map((e) => e.trim()).filter(Boolean))];
+    let removed = 0;
+    for (const eventType of targets) {
+      const cursor = this.sql.exec(
+        `DELETE FROM subscriptions
+         WHERE subscriber_agent = ? AND source_agent = ? AND event_type = ?;`,
+        subscriberAgent,
+        sourceAgent,
+        eventType,
+      );
+      removed += cursor.rowsWritten;
+    }
+
+    return { removed };
+  }
+
+  async listSubscribers(
+    ownerAgent: string,
+    eventType?: string,
+  ): Promise<ListSubscribersResult> {
+    this.assertMember(ownerAgent);
+
+    if (eventType !== undefined) {
+      const cleanEvent = eventType.trim();
+      this.assertDeclaredEvent(ownerAgent, cleanEvent);
+      const rows = this.sql
+        .exec<Pick<SubscriptionRow, "subscriber_agent">>(
+          `SELECT DISTINCT subscriber_agent
+           FROM subscriptions
+           WHERE source_agent = ? AND event_type IN (?, ?)
+           ORDER BY subscriber_agent ASC;`,
+          ownerAgent,
+          cleanEvent,
+          WILDCARD_EVENT,
+        )
+        .toArray();
+      return {
+        event_type: cleanEvent,
+        subscribers: rows
+          .map((r) => r.subscriber_agent)
+          .filter((id) => id !== ownerAgent),
+      };
+    }
+
+    const ownerEvents = this.getAgentEvents(ownerAgent);
+    const allRows = this.sql
+      .exec<Pick<SubscriptionRow, "subscriber_agent" | "event_type">>(
+        `SELECT subscriber_agent, event_type
+         FROM subscriptions
+         WHERE source_agent = ?
+         ORDER BY subscriber_agent ASC;`,
+        ownerAgent,
+      )
+      .toArray()
+      .filter((r) => r.subscriber_agent !== ownerAgent);
+
+    const wildcardSet = new Set<string>();
+    const byEventSets = new Map<string, Set<string>>();
+    for (const evt of ownerEvents) {
+      byEventSets.set(evt, new Set<string>());
+    }
+
+    for (const row of allRows) {
+      if (row.event_type === WILDCARD_EVENT) {
+        wildcardSet.add(row.subscriber_agent);
+      } else {
+        const set = byEventSets.get(row.event_type);
+        if (set) set.add(row.subscriber_agent);
+      }
+    }
+
+    const wildcardSubscribers = [...wildcardSet].sort();
+    const subscribersByEvent: Record<string, string[]> = {};
+    for (const evt of ownerEvents) {
+      const merged = new Set([...(byEventSets.get(evt) ?? []), ...wildcardSet]);
+      subscribersByEvent[evt] = [...merged].sort();
+    }
+
+    return {
+      wildcard_subscribers: wildcardSubscribers,
+      subscribers_by_event: subscribersByEvent,
+    };
+  }
+
+  async closeEvent(ownerAgent: string, eventType: string): Promise<CloseEventResult> {
+    this.assertMember(ownerAgent);
+    const cleanEvent = eventType.trim();
+    if (!cleanEvent || cleanEvent === WILDCARD_EVENT) {
+      throw new Error("event_type must be a non-empty event name.");
+    }
+
+    const deletedEvent = this.sql.exec(
+      `DELETE FROM events WHERE agent_id = ? AND event_type = ?;`,
+      ownerAgent,
+      cleanEvent,
+    );
+
+    if (deletedEvent.rowsWritten === 0) {
+      return {
+        event_type: cleanEvent,
+        closed: false,
+        removed_subscriptions: 0,
+      };
+    }
+
+    const deletedSubs = this.sql.exec(
+      `DELETE FROM subscriptions WHERE source_agent = ? AND event_type = ?;`,
+      ownerAgent,
+      cleanEvent,
+    );
+
+    return {
+      event_type: cleanEvent,
+      closed: true,
+      removed_subscriptions: deletedSubs.rowsWritten,
+    };
   }
 
   async publish(

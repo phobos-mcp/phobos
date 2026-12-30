@@ -338,3 +338,92 @@ test("12. lease expiry & max-retry cap moves poison pill to dead_letters", async
   assert.equal(dlq.dead_letters[0].attempts, 2);
   assert.ok(dlq.dead_letters[0].dead_lettered_at);
 });
+
+test("13. unsubscribe stops delivery and is idempotent", async () => {
+  const { teamId, members } = await setupTeam(
+    "t13-a",
+    { events: ["news", "alerts"] },
+    ["t13-b", "t13-c"],
+  );
+  const a = members["t13-a"];
+  const b = members["t13-b"];
+  const c = members["t13-c"];
+
+  await b.subscribe(teamId, "t13-a", ["news", "alerts"]);
+  await c.subscribe(teamId, "t13-a");
+
+  const rem1 = await b.unsubscribe(teamId, "t13-a", ["news"]);
+  assert.equal(rem1.removed, 1);
+
+  const rem2 = await b.unsubscribe(teamId, "t13-a", ["news"]);
+  assert.equal(rem2.removed, 0);
+
+  const pubNews = await a.publish(teamId, "news", { text: "hi" });
+  assert.deepEqual(pubNews.recipients, ["t13-c"]);
+
+  const remAll = await c.unsubscribe(teamId, "t13-a");
+  assert.equal(remAll.removed, 1);
+
+  const pubAlerts = await a.publish(teamId, "alerts", { text: "yo" });
+  assert.deepEqual(pubAlerts.recipients, ["t13-b"]);
+});
+
+test("14. list_subscribers is scoped to caller's own events", async () => {
+  const { teamId, members } = await setupTeam(
+    "t14-a",
+    { events: ["pr_opened", "tests_failed"] },
+    ["t14-b", "t14-c", "t14-d"],
+  );
+  const a = members["t14-a"];
+  const b = members["t14-b"];
+  const c = members["t14-c"];
+  const d = members["t14-d"];
+
+  await b.subscribe(teamId, "t14-a", ["pr_opened"]);
+  await c.subscribe(teamId, "t14-a", ["tests_failed"]);
+  await d.subscribe(teamId, "t14-a");
+
+  const prSubs = await a.listSubscribers(teamId, "pr_opened");
+  assert.deepEqual(prSubs.subscribers, ["t14-b", "t14-d"]);
+
+  const allSubs = await a.listSubscribers(teamId);
+  assert.deepEqual(allSubs.wildcard_subscribers, ["t14-d"]);
+  assert.deepEqual(allSubs.subscribers_by_event["pr_opened"], ["t14-b", "t14-d"]);
+  assert.deepEqual(allSubs.subscribers_by_event["tests_failed"], ["t14-c", "t14-d"]);
+
+  await b.expectError("list_subscribers", {
+    team_id: teamId,
+    event_type: "pr_opened",
+  });
+});
+
+test("15. close_event cleans exact subscriptions, keeps wildcard, and is idempotent", async () => {
+  const { teamId, members } = await setupTeam(
+    "t15-a",
+    { events: ["temp_evt", "keep_evt"] },
+    ["t15-b", "t15-c"],
+  );
+  const a = members["t15-a"];
+  const b = members["t15-b"];
+  const c = members["t15-c"];
+
+  await b.subscribe(teamId, "t15-a", ["temp_evt"]);
+  await c.subscribe(teamId, "t15-a");
+
+  const closed1 = await a.closeEvent(teamId, "temp_evt");
+  assert.equal(closed1.closed, true);
+  assert.equal(closed1.removed_subscriptions, 1);
+
+  const closed2 = await a.closeEvent(teamId, "temp_evt");
+  assert.equal(closed2.closed, false);
+  assert.equal(closed2.removed_subscriptions, 0);
+
+  await a.expectError("publish", {
+    team_id: teamId,
+    event_type: "temp_evt",
+    payload: {},
+  });
+
+  const keepSubs = await a.listSubscribers(teamId, "keep_evt");
+  assert.deepEqual(keepSubs.subscribers, ["t15-c"]);
+});

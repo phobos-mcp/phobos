@@ -95,6 +95,25 @@ export class TestAgent {
     return this.expectOk("subscribe", args);
   }
 
+  unsubscribe(teamId, sourceAgent, eventTypes) {
+    const args = { team_id: teamId, source_agent: sourceAgent };
+    if (eventTypes) args.event_types = eventTypes;
+    return this.expectOk("unsubscribe", args);
+  }
+
+  listSubscribers(teamId, eventType) {
+    const args = { team_id: teamId };
+    if (eventType) args.event_type = eventType;
+    return this.expectOk("list_subscribers", args);
+  }
+
+  closeEvent(teamId, eventType) {
+    return this.expectOk("close_event", {
+      team_id: teamId,
+      event_type: eventType,
+    });
+  }
+
   publish(teamId, eventType, payload, opts = {}) {
     const args = {
       team_id: teamId,
