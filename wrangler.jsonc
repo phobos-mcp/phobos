@@ -7,7 +7,7 @@
   "kv_namespaces": [
     {
       "binding": "OAUTH_KV",
-      "id": "00000000000000000000000000000000"
+      "id": "e0aaf156d2a8407d8440d34d3ae93fc4"
     }
   ],
   "ratelimits": [
