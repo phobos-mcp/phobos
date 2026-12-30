@@ -43,9 +43,20 @@ interface SubscriptionRow {
   created_at: string;
 }
 
+interface IdempotencyRow {
+  [key: string]: SqlStorageValue;
+  source_agent: string;
+  idempotency_key: string;
+  message_id: string;
+  delivered_to: number;
+  recipients_json: string;
+  created_at: string;
+}
+
 export interface PublishOptions {
   to?: string[];
   correlationId?: string;
+  idempotencyKey?: string;
 }
 
 /**
@@ -89,6 +100,15 @@ export class TeamDO extends DurableObject<Env> {
         );
         CREATE INDEX IF NOT EXISTS idx_subs_lookup
           ON subscriptions (source_agent, event_type);
+        CREATE TABLE IF NOT EXISTS idempotency_keys (
+          source_agent TEXT NOT NULL,
+          idempotency_key TEXT NOT NULL,
+          message_id TEXT NOT NULL,
+          delivered_to INTEGER NOT NULL,
+          recipients_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (source_agent, idempotency_key)
+        );
       `);
     });
   }
@@ -290,6 +310,34 @@ export class TeamDO extends DurableObject<Env> {
       throw new Error("event_type must be a non-empty string.");
     }
 
+    const idempotencyKey = opts?.idempotencyKey?.trim() || undefined;
+    if (idempotencyKey) {
+      const existing = this.sql
+        .exec<IdempotencyRow>(
+          `SELECT source_agent, idempotency_key, message_id, delivered_to, recipients_json, created_at
+           FROM idempotency_keys
+           WHERE source_agent = ? AND idempotency_key = ?
+           LIMIT 1;`,
+          sourceAgent,
+          idempotencyKey,
+        )
+        .toArray()[0];
+      if (existing) {
+        let recipients: string[] = [];
+        try {
+          recipients = JSON.parse(existing.recipients_json);
+        } catch {
+          recipients = [];
+        }
+        return {
+          message_id: existing.message_id,
+          delivered_to: existing.delivered_to,
+          recipients,
+          duplicate: true,
+        };
+      }
+    }
+
     const isPrivate = opts?.to !== undefined && opts.to.length > 0;
     let recipients: string[];
 
@@ -336,10 +384,25 @@ export class TeamDO extends DurableObject<Env> {
       }),
     );
 
+    if (idempotencyKey) {
+      this.sql.exec(
+        `INSERT OR IGNORE INTO idempotency_keys
+          (source_agent, idempotency_key, message_id, delivered_to, recipients_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?);`,
+        sourceAgent,
+        idempotencyKey,
+        message.id,
+        recipients.length,
+        JSON.stringify(recipients),
+        message.created_at,
+      );
+    }
+
     return {
       message_id: message.id,
       delivered_to: recipients.length,
       recipients,
+      duplicate: false,
     };
   }
 

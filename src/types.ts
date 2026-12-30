@@ -69,6 +69,22 @@ export interface PublishResult {
   message_id: string;
   delivered_to: number;
   recipients: string[];
+  duplicate?: boolean;
+}
+
+/**
+ * Message moved out of an agent's active inbox after exhausting max retry attempts.
+ */
+export interface DeadLetterMessage {
+  id: string;
+  team_id: string;
+  source_agent: string;
+  event_type: string;
+  payload: MessagePayload;
+  correlation_id: string | null;
+  created_at: string;
+  dead_lettered_at: string;
+  attempts: number;
 }
 
 export interface AckResult {
