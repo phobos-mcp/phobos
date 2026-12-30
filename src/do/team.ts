@@ -59,13 +59,6 @@ export interface PublishOptions {
   idempotencyKey?: string;
 }
 
-/**
- * Single source of truth per team, backed by SQLite.
- *
- * Stores team metadata (secret hash), member agents, declared events,
- * exact and dynamic (`*`) subscriptions, and fans out published messages
- * directly to each recipient's MailboxDO via RPC.
- */
 export class TeamDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
 
@@ -113,9 +106,6 @@ export class TeamDO extends DurableObject<Env> {
     });
   }
 
-  /**
-   * Initializes a new team and registers the creator as the first member.
-   */
   async init(
     teamId: string,
     creatorAgentId: string,
@@ -144,10 +134,6 @@ export class TeamDO extends DurableObject<Env> {
     }
   }
 
-  /**
-   * Verifies the join token secret and adds the agent to the team.
-   * Re-joining with the same agent_id updates its description and optional events.
-   */
   async join(
     agentId: string,
     secret: string,
@@ -173,9 +159,6 @@ export class TeamDO extends DurableObject<Env> {
     return { team_id: meta.id, agent_id: agentId };
   }
 
-  /**
-   * Adds (or replaces) the events declared by an agent in this team.
-   */
   async registerEvents(
     agentId: string,
     events: string[],
@@ -186,9 +169,6 @@ export class TeamDO extends DurableObject<Env> {
     return this.getAgentEvents(agentId);
   }
 
-  /**
-   * Lists all agents currently belonging to the team.
-   */
   async listAgents(): Promise<AgentInfo[]> {
     this.assertTeamExists();
     return this.sql
@@ -203,10 +183,6 @@ export class TeamDO extends DurableObject<Env> {
       }));
   }
 
-  /**
-   * Lists events grouped by agent. When `agentIds` is omitted or empty,
-   * returns all events for all agents in the team.
-   */
   async listEvents(agentIds?: string[]): Promise<EventsByAgent> {
     this.assertTeamExists();
     const result: EventsByAgent = {};
@@ -246,10 +222,6 @@ export class TeamDO extends DurableObject<Env> {
     return result;
   }
 
-  /**
-   * Subscribes `subscriberAgent` to specific event(s) from `sourceAgent`, or
-   * dynamically to all current and future events when `eventTypes` is omitted/`['*']`.
-   */
   async subscribe(
     subscriberAgent: string,
     sourceAgent: string,
@@ -291,11 +263,6 @@ export class TeamDO extends DurableObject<Env> {
     return saved;
   }
 
-  /**
-   * Publishes a message to either:
-   * - Explicit private recipients (`opts.to`), bypassing subscriptions; or
-   * - All agents subscribed to `(sourceAgent, eventType)` or `(sourceAgent, '*')`.
-   */
   async publish(
     sourceAgent: string,
     eventType: string,

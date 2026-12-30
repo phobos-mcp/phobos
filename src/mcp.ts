@@ -27,10 +27,6 @@ function getMailboxStub(env: Env, teamId: string, agentId: string) {
   );
 }
 
-/**
- * Builds a stateless MCP server instance scoped to the authenticated `agentId`.
- * Every tool is a thin validated wrapper delegating directly to TeamDO or MailboxDO.
- */
 export function createPhobosMcpServer(env: Env, agentId: string): McpServer {
   const server = new McpServer({
     name: "phobos",

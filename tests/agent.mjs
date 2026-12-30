@@ -4,10 +4,6 @@ const DEFAULT_BASE_URL = process.env.PHOBOS_URL ?? "http://127.0.0.1:8787";
 
 let nextRpcId = 1;
 
-/**
- * Lightweight MCP client wrapper representing one AI agent talking to Phobos.
- * When OAuth/bearer auth lands later, only the auth header in `call()` needs updating.
- */
 export class TestAgent {
   constructor(agentId, baseUrl = DEFAULT_BASE_URL) {
     this.agentId = agentId;

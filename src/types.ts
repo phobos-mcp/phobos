@@ -6,14 +6,8 @@ export interface Env {
   MAILBOX_DO: DurableObjectNamespace<MailboxDO>;
 }
 
-/**
- * Free-form JSON-compatible payload carried inside a Phobos message.
- */
 export type MessagePayload = unknown;
 
-/**
- * Canonical message envelope delivered between agents via Phobos.
- */
 export interface Message {
   id: string;
   team_id: string;
@@ -25,9 +19,6 @@ export interface Message {
   created_at: string;
 }
 
-/**
- * Message returned from a MailboxDO pull, including lease metadata.
- */
 export interface PulledMessage {
   id: string;
   team_id: string;
@@ -51,7 +42,7 @@ export type EventsByAgent = Record<string, string[]>;
 export interface Subscription {
   subscriber_agent: string;
   source_agent: string;
-  event_type: string; // "*" means dynamic subscription to all events from source_agent
+  event_type: string;
   created_at: string;
 }
 
@@ -72,9 +63,6 @@ export interface PublishResult {
   duplicate?: boolean;
 }
 
-/**
- * Message moved out of an agent's active inbox after exhausting max retry attempts.
- */
 export interface DeadLetterMessage {
   id: string;
   team_id: string;
@@ -91,10 +79,6 @@ export interface AckResult {
   acked: number;
 }
 
-/**
- * Mailbox key is scoped per (team, agent) so one agent can belong to multiple teams
- * with completely isolated inboxes.
- */
 export function mailboxName(teamId: string, agentId: string): string {
   return `${teamId}::${agentId}`;
 }

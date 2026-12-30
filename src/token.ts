@@ -20,27 +20,16 @@ function randomHex(byteLength: number): string {
   return bytesToHex(bytes);
 }
 
-/**
- * Generates a short URL-safe random team identifier containing no underscores
- * so it can be unambiguously encoded inside `phb_<teamId>_<secret>`.
- */
 export function generateTeamId(): string {
   return randomHex(8);
 }
 
-/**
- * Computes a SHA-256 hex digest using the Web Crypto API.
- */
 export async function sha256Hex(value: string): Promise<string> {
   const data = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return bytesToHex(new Uint8Array(digest));
 }
 
-/**
- * Creates a join token with the team_id encoded inside it and returns
- * the SHA-256 hash of the secret for durable storage in TeamDO.
- */
 export async function createJoinToken(
   teamId: string,
 ): Promise<{ token: string; secretHash: string }> {
@@ -50,9 +39,6 @@ export async function createJoinToken(
   return { token, secretHash };
 }
 
-/**
- * Parses `phb_<teamId>_<secret>`. Returns null if malformed.
- */
 export function parseJoinToken(token: string): ParsedJoinToken | null {
   const parts = token.trim().split(TOKEN_SEPARATOR);
   if (parts.length !== 3) return null;
@@ -61,10 +47,6 @@ export function parseJoinToken(token: string): ParsedJoinToken | null {
   return { teamId, secret };
 }
 
-/**
- * Verifies a plaintext token secret against the stored SHA-256 hex hash
- * using a constant-time comparison.
- */
 export async function verifySecret(
   secret: string,
   expectedHash: string,

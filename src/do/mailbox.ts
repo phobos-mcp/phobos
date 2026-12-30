@@ -88,13 +88,6 @@ function rowToDeadLetter(row: DeadLetterRow): DeadLetterMessage {
   };
 }
 
-/**
- * Per-(team, agent) durable inbox backed by SQLite.
- *
- * Uses a single `visible_at` timestamp column for both:
- * 1. Avoiding duplicate delivery across consecutive `pull` calls.
- * 2. Lease-based crash recovery when an agent dies before calling `ack`.
- */
 export class MailboxDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private readonly waiters = new Set<() => void>();
@@ -135,9 +128,6 @@ export class MailboxDO extends DurableObject<Env> {
     });
   }
 
-  /**
-   * Persists a new message into this agent's inbox and wakes up any waiting `pull`.
-   */
   async enqueue(message: Message): Promise<void> {
     const now = Date.now();
     const payloadJson = JSON.stringify(message.payload ?? null);
@@ -159,13 +149,6 @@ export class MailboxDO extends DurableObject<Env> {
     this.notifyWaiters();
   }
 
-  /**
-   * Pulls up to `limit` available messages, hiding them for `leaseSeconds`.
-   * Any expired messages that have already reached `maxAttempts` are moved to
-   * `dead_letters` before selecting available rows.
-   * If none are available and `waitSeconds > 0`, blocks until either a new message
-   * arrives (instant wake-up) or the timeout elapses.
-   */
   async pull(
     limit: number = DEFAULT_LIMIT,
     waitSeconds: number = DEFAULT_WAIT_SECONDS,
@@ -191,9 +174,6 @@ export class MailboxDO extends DurableObject<Env> {
     return this.claimAvailable(safeLimit, safeLeaseMs, safeMaxAttempts);
   }
 
-  /**
-   * Lists dead-lettered messages for this agent's mailbox, newest first.
-   */
   async listDeadLetters(limit: number = 50): Promise<DeadLetterMessage[]> {
     const safeLimit = clamp(Math.floor(limit), 1, 100);
     return this.sql
@@ -208,9 +188,6 @@ export class MailboxDO extends DurableObject<Env> {
       .map(rowToDeadLetter);
   }
 
-  /**
-   * Acknowledges processed messages by deleting them from this mailbox only.
-   */
   async ack(messageIds: string[]): Promise<AckResult> {
     if (messageIds.length === 0) {
       return { acked: 0 };

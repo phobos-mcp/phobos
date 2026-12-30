@@ -4,10 +4,6 @@ import { TestAgent } from "./agent.mjs";
 
 const BASE_URL = process.env.PHOBOS_URL ?? "http://127.0.0.1:8787";
 
-/**
- * Helper to spin up a fresh isolated team for each test case so tests never
- * interfere with each other.
- */
 async function setupTeam(creatorId, creatorOpts = {}, joiners = []) {
   const creator = new TestAgent(creatorId, BASE_URL);
   const { team_id: teamId, token } = await creator.createTeam(creatorOpts);
@@ -43,11 +39,9 @@ test("2. team lifecycle & token validation", async () => {
   assert.ok(teamId);
   assert.ok(token.startsWith(`phb_${teamId}_`));
 
-  // Malformed token and wrong secret are rejected
   await b.expectError("join_team", { token: "not-a-valid-token" });
   await b.expectError("join_team", { token: `phb_${teamId}_wrongsecret` });
 
-  // Valid token succeeds
   const joinedB = await b.joinTeam(token, { events: ["review_done"] });
   assert.equal(joinedB.team_id, teamId);
   const joinedC = await c.joinTeam(token);
@@ -74,7 +68,6 @@ test("3. discovery & register_events with replace: true", async () => {
   const filtered = await members["t3-b"].listEvents(teamId, ["t3-a"]);
   assert.deepEqual(Object.keys(filtered.events_by_agent), ["t3-a"]);
 
-  // Replace entire event list
   const replaced = await members["t3-a"].registerEvents(teamId, ["evt_3"], true);
   assert.deepEqual(replaced.events, ["evt_3"]);
 });
@@ -95,11 +88,9 @@ test("4. mutual subscriptions, broadcast excludes sender, and correlation_id rep
   assert.equal(sent.delivered_to, 1);
   assert.deepEqual(sent.recipients, ["t4-b"]);
 
-  // Sender must not receive its own broadcast
   const aSelfPull = await a.pull(teamId, { wait_seconds: 0 });
   assert.equal(aSelfPull.messages.length, 0);
 
-  // B pulls and replies using correlation_id
   const bPull = await b.pull(teamId, { wait_seconds: 0 });
   assert.equal(bPull.messages.length, 1);
   const original = bPull.messages[0];
@@ -146,7 +137,6 @@ test("6. private delivery (to) bypasses subscriptions and excludes others", asyn
   const b = members["t6-b"];
   const c = members["t6-c"];
 
-  // B subscribes to A, C does not
   await b.subscribe(teamId, "t6-a");
 
   const priv = await a.publish(
@@ -204,26 +194,21 @@ test("8. cross-team isolation (same agent in two teams has separate mailboxes)",
   const team1 = await setupTeam("t8-a", { events: ["ping"] }, ["t8-shared"]);
   const team2 = await setupTeam("t8-c", { events: ["ping"] });
 
-  // t8-shared joins team2 too
   const shared = new TestAgent("t8-shared", BASE_URL);
   await shared.joinTeam(team2.token);
 
   await shared.subscribe(team1.teamId, "t8-a");
   await shared.subscribe(team2.teamId, "t8-c");
 
-  // Publish only in team1
   await team1.members["t8-a"].publish(team1.teamId, "ping", { team: 1 });
 
-  // Team2 mailbox must be empty
   const t2Pull = await shared.pull(team2.teamId, { wait_seconds: 0 });
   assert.equal(t2Pull.messages.length, 0);
 
-  // Team1 mailbox has the message
   const t1Pull = await shared.pull(team1.teamId, { wait_seconds: 0 });
   assert.equal(t1Pull.messages.length, 1);
   assert.deepEqual(t1Pull.messages[0].payload, { team: 1 });
 
-  // Non-member t8-a cannot publish into team2
   await team1.members["t8-a"].expectError("publish", {
     team_id: team2.teamId,
     event_type: "ping",
@@ -260,11 +245,9 @@ test("9. batch paging (limit: 2 on 5 messages) and ack edge cases", async () => 
   );
   assert.equal(new Set(allIds).size, 5);
 
-  // Acking an unknown ID returns 0
   const unknownAck = await b.ack(teamId, ["does-not-exist"]);
   assert.equal(unknownAck.acked, 0);
 
-  // Double-acking a real ID returns 1 then 0
   const firstAck = await b.ack(teamId, [allIds[0]]);
   assert.equal(firstAck.acked, 1);
   const secondAck = await b.ack(teamId, [allIds[0]]);
@@ -313,14 +296,12 @@ test("11. idempotency_key deduplicates retries and scopes per sender", async () 
   await c.subscribe(teamId, "t11-a");
   await c.subscribe(teamId, "t11-b");
 
-  // Agent A publishes twice with the same key
   const a1 = await a.publish(teamId, "evt", { from: "a" }, { idempotencyKey: "shared-key" });
   const a2 = await a.publish(teamId, "evt", { from: "a" }, { idempotencyKey: "shared-key" });
   assert.equal(a1.duplicate, false);
   assert.equal(a2.duplicate, true);
   assert.equal(a2.message_id, a1.message_id);
 
-  // Agent B uses the EXACT same key — must NOT collide with A
   const b1 = await b.publish(teamId, "evt", { from: "b" }, { idempotencyKey: "shared-key" });
   assert.equal(b1.duplicate, false);
   assert.notEqual(b1.message_id, a1.message_id);
@@ -336,21 +317,18 @@ test("12. lease expiry & max-retry cap moves poison pill to dead_letters", async
 
   const poison = await a.publish(teamId, "poison", { bad: true }, { to: ["t12-b"] });
 
-  // Attempt 1 (no ack)
   const p1 = await b.pull(teamId, { lease_seconds: 1, max_attempts: 2, wait_seconds: 0 });
   assert.equal(p1.messages.length, 1);
   assert.equal(p1.messages[0].attempts, 1);
 
   await new Promise((r) => setTimeout(r, 1200));
 
-  // Attempt 2 (no ack)
   const p2 = await b.pull(teamId, { lease_seconds: 1, max_attempts: 2, wait_seconds: 0 });
   assert.equal(p2.messages.length, 1);
   assert.equal(p2.messages[0].attempts, 2);
 
   await new Promise((r) => setTimeout(r, 1200));
 
-  // Next pull moves exhausted message to dead_letters
   const p3 = await b.pull(teamId, { lease_seconds: 1, max_attempts: 2, wait_seconds: 0 });
   assert.equal(p3.messages.length, 0);
 
