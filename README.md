@@ -67,7 +67,7 @@ npm.cmd run dev
 In a second terminal:
 
 ```powershell
-node scripts/verify-e2e.mjs
+npm.cmd test
 ```
 
 ### Typecheck
@@ -95,6 +95,6 @@ npm.cmd run typecheck
 
 ## Current Status
 
-- **Implemented & Verified Locally:** All 10 MCP tools, SQLite-backed Durable Objects, dynamic subscriptions, private delivery, `correlation_id`, long-poll wake-ups, lease recovery, idempotency keys, and dead-letter queue (`scripts/verify-e2e.mjs` — 11/11 checks passing).
+- **Implemented & Verified Locally:** All 10 MCP tools, SQLite-backed Durable Objects, dynamic subscriptions, private delivery, `correlation_id`, long-poll wake-ups, lease recovery, idempotency keys, and dead-letter queue (`npm.cmd test` — 12/12 tests passing).
 - **M1 Auth Placeholder:** `/mcp` currently reads caller identity from the `X-Agent-Id` HTTP header (isolated inside `getAgentId()` in `src/index.ts`). Real OAuth / bearer-token verification is planned next.
 - **Not Yet Deployed:** Tested locally on `wrangler dev`; Cloudflare deployment is pending.
